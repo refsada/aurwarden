@@ -5,13 +5,10 @@ von Claude auf Schadcode prüfen lässt. [English version](README.md)
 
 - **AUR-Pakete:** PKGBUILD, `.install`-Skripte, Patches und Hilfsdateien prüfen ein lokaler Mustervergleich
   und Claude. Bei Updates bekommt Claude auch die Änderungen seit deiner letzten Freigabe.
-- **chaotic-aur:** Fertige Pakete werden entpackt und geprüft: `.INSTALL`, pacman-Hooks, setuid-Dateien,
-  Skripte, Dateiliste und Build-Rezept. Fällt das Ergebnis nicht sauber aus, entscheidest du, ob das Paket
-  installiert oder übersprungen wird. Die übrigen Updates laufen weiter.
 - **Arch-News:** Vor einem Systemupdate werden neue Meldungen mit deinen installierten Paketen abgeglichen.
   Ist etwas zu tun, bekommst du konkrete Schritte.
 
-aurwarden gehört nicht zu Arch Linux, paru, Chaotic-AUR oder Anthropic.
+aurwarden gehört nicht zu Arch Linux, paru oder Anthropic.
 
 ## Benutzung
 
@@ -20,8 +17,6 @@ aurwarden                      vollständiges Systemupdate (-Syu)
 aurwarden -S <paket>           wie paru -S, mit Prüfung
 aurwarden search <begriff>     AUR durchsuchen, Auswahl geprüft installieren
 aurwarden review <paket>       nur prüfen
-aurwarden chaotic <paket>      ein chaotic-aur-Paket prüfen
-aurwarden chaotic --installed  installierte chaotic-aur-Pakete prüfen
 aurwarden news [--all]         Arch-News bewerten
 aurwarden forget <paket>       gespeicherte Freigabe löschen
 ```
@@ -32,7 +27,7 @@ Bei `GEFÄHRLICH` musst du den Paketnamen eintippen.
 
 ## Voraussetzungen
 
-- paru, git, Python, zenity
+- paru, git, Python
 - [Claude Code](https://code.claude.com/docs), angemeldet mit deinem eigenen Konto (`claude auth login`).
   Die Prüfungen zählen zum Verbrauch dieses Kontos.
 - optional: fzf für `aurwarden search`
@@ -47,19 +42,19 @@ aurwarden schickt an Claude:
 - Paketdateien, AUR-Metadaten und Commit-Protokolle der geprüften Pakete
 - für die News: Kernel-Version, Namen der Repos und die **vollständige Liste deiner installierten Pakete**
 
-Außerdem werden aur.archlinux.org, archlinux.org, gitlab.com und die chaotic-aur-Spiegel abgefragt.
+Außerdem werden aur.archlinux.org und archlinux.org (News) abgefragt.
 
 ## Grenzen
 
 - **Eine Prüfung ist keine Garantie.** Claude kann Schadcode übersehen oder sich irren. Sieh dir die Befunde
   selbst an.
-- Geprüft werden die Build-Dateien, nicht der heruntergeladene Quellcode des Projekts. Kompilierter Code in
-  Binärpaketen lässt sich nicht prüfen.
+- Geprüft werden die Build-Dateien, nicht der heruntergeladene Quellcode des Projekts.
 - Paketdateien sind nicht vertrauenswürdig. Claude läuft ohne Werkzeuge und die Dateien sind als Daten
   markiert. Eine Beeinflussung des Urteils (Prompt-Injection) ist trotzdem nicht ausgeschlossen.
 - Pakete aus lokalen Dateien (`-U`) oder lokalen Build-Ordnern (`-B`) sind nicht abgedeckt.
 - Updates direkt über pacman, paru oder ein grafisches Programm umgehen aurwarden.
-- Wird ein Paket übersprungen, bleiben eventuell auch davon abhängige Pakete zurück. aurwarden listet sie auf.
+- Fertige Pakete aus Binär-Repos werden nicht geprüft, auch nicht aus Fremd-Repos wie chaotic-aur.
+  Die Prüfung für chaotic-aur ist mit 1.6.0 entfallen.
 
 Umgebungsvariablen und Dateien zeigt `aurwarden --help`.
 

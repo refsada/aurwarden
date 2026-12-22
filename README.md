@@ -5,13 +5,10 @@ packages for malware **before** they are built. [Deutsche Fassung](README.de.md)
 
 - **AUR packages:** PKGBUILD, `.install` scripts, patches and helper files are checked by a local
   pattern scan and by Claude. On updates, Claude also gets the diff since your last approval.
-- **chaotic-aur:** prebuilt packages are unpacked and reviewed: `.INSTALL`, pacman hooks, setuid files,
-  scripts, file list and build recipe. If the result is not clean, you decide whether to install or
-  skip the package. The rest of the upgrade continues.
 - **Arch news:** before a system upgrade, new items are checked against your installed packages. You
   get concrete steps if something has to be done.
 
-aurwarden is not affiliated with Arch Linux, paru, Chaotic-AUR or Anthropic.
+aurwarden is not affiliated with Arch Linux, paru or Anthropic.
 
 ## Usage
 
@@ -20,8 +17,6 @@ aurwarden                      full system upgrade (-Syu)
 aurwarden -S <pkg>             like paru -S, with review
 aurwarden search <term>        search the AUR, install the selection after review
 aurwarden review <pkg>         review only
-aurwarden chaotic <pkg>        review a chaotic-aur package
-aurwarden chaotic --installed  review installed chaotic-aur packages
 aurwarden news [--all]         evaluate Arch news
 aurwarden forget <pkg>         delete a stored approval
 ```
@@ -32,7 +27,7 @@ type the package name.
 
 ## Requirements
 
-- paru, git, Python, zenity
+- paru, git, Python
 - [Claude Code](https://code.claude.com/docs), signed in with your own account (`claude auth login`).
   Reviews count towards the usage of that account.
 - optional: fzf for `aurwarden search`
@@ -47,18 +42,18 @@ aurwarden sends the following to Claude:
 - package files, AUR metadata and commit logs of the packages under review
 - for news items: kernel version, repo names and the **full list of your installed packages**
 
-It also contacts aur.archlinux.org, archlinux.org, gitlab.com and the chaotic-aur mirrors.
+It also contacts aur.archlinux.org, archlinux.org for news.
 
 ## Limits
 
 - **A review is no guarantee.** Claude can miss malware or be wrong. Look at the findings yourself.
-- The build files are reviewed, not the downloaded upstream source code. Compiled code in binary
-  packages cannot be reviewed.
+- The build files are reviewed, not the downloaded upstream source code.
 - Package files are untrusted input. Claude runs without tools, and the files are marked as data, but
   manipulation of the verdict (prompt injection) cannot be ruled out.
 - Packages installed from local files (`-U`) or local build directories (`-B`) are not covered.
 - Updates started with pacman, paru or a graphical tool directly bypass aurwarden.
-- Skipping a package can hold back other packages that depend on it. aurwarden lists them.
+- Prebuilt packages from binary repos are not reviewed. This includes third-party repos such as chaotic-aur.
+  Support for chaotic-aur was removed in 1.6.0.
 
 ## Configuration
 
@@ -77,7 +72,7 @@ Approvals and reports are stored in `~/.local/share/aurwarden`.
 python3 -m unittest discover tests
 ```
 
-The tests use the real pacman with a fake package database. They need neither root nor network.
+The tests use fake `paru` and `claude` commands. They need neither root nor network.
 
 ## License
 
