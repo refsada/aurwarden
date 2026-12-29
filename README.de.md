@@ -1,5 +1,7 @@
 # aurwarden
 
+![aurwarden: Pakete laufen durch ein Prüftor, sichere kommen weiter, ein gefährliches fliegt heraus](assets/banner.png)
+
 Ein [paru](https://github.com/Morganamilo/paru)-Frontend für Arch Linux, das AUR-Pakete **vor** dem Bauen
 von Claude auf Schadcode prüfen lässt. [English version](README.md)
 

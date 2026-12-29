@@ -1,5 +1,7 @@
 # aurwarden
 
+![aurwarden: packages pass a scanning gate, safe ones continue, a dangerous one is thrown out](assets/banner.png)
+
 A [paru](https://github.com/Morganamilo/paru) frontend for Arch Linux that lets Claude review AUR
 packages for malware **before** they are built. [Deutsche Fassung](README.de.md)
 
