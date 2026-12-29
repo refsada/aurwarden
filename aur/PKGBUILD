@@ -10,7 +10,7 @@ depends=('python' 'paru' 'git' 'pacman')
 optdepends=('claude-code: Claude CLI used for the review (required unless installed another way)'
             'fzf: interactive selection for "aurwarden search"')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('c1054700e72d334821df6c3a09b8856cbca40a77ea4807d6a91a3b5ab1a25717')
 
 check() {
   cd "$pkgname-$pkgver"
