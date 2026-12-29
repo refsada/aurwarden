@@ -86,6 +86,14 @@ class Hook(Base):
         (self.b / "review/foo/evil.install").write_text("post_install() { :; }\n")
         self.assertEqual(self.review(m, "malicious"), (1, 1))  # changed files are reviewed again
 
+    def test_review_command_exit_code(self):
+        m = self.load()
+        m.aur_info = lambda names: {n: {} for n in names}
+        m.clone = lambda n, info: self.b / n
+        for rejected, rc in ((set(), 0), ({"foo"}, 1)):
+            m.run_reviews = lambda dirs: rejected
+            self.assertEqual(m.main(["review", "foo"]), rc)
+
     def test_nothing_to_review_aborts(self):
         (self.b / "empty").mkdir()
         m = self.load()
@@ -122,6 +130,73 @@ class Paru(Base):
         self.assertEqual(self.upgrade(self.load(), ev, "y"), (0, ["-Syu"], True))
         shutil.rmtree(self.b / "data")
         self.assertEqual(self.upgrade(self.load(), {**ev, "affects_system": False, "action": "none"}), (0, ["-Syu"], True))
+
+
+class Skip(Base):
+    def pkg(self, name, *lines):
+        d = self.b / "review" / name
+        d.mkdir(parents=True)
+        (d / "PKGBUILD").write_text("")
+        (d / ".SRCINFO").write_text("".join(f"\t{x}\n" for x in (f"pkgname = {name}", *lines)))
+        return d
+
+    def test_affected(self):
+        m = self.load()
+        m.unsatisfied = lambda deps: set(deps) - {"old"}  # "old" is installed
+        dirs = [self.pkg("bad", "pkgname = bad-libs", "provides = virt=2"), self.pkg("a", "depends = virt>=1"),
+                self.pkg("b", "makedepends = a"), self.pkg("old"), self.pkg("c", "depends = old"), self.pkg("d")]
+        self.assertEqual(m.affected(dirs, {"bad"}), {"bad", "bad-libs", "a", "b"})
+        self.assertEqual(m.affected(dirs, {"old"}), {"old"})  # c works with the installed version
+
+    def run_upgrade(self, verdicts, foreign, targets=()):
+        """Fake paru: offers all packages that are not ignored and calls the real review hook."""
+        m = self.load()
+        m.aur_info = lambda names: {}
+        asked, cmds, env0 = [], [], dict(os.environ)
+        m.decide = lambda rep, state: asked.append(rep["pkgbase"]) or verdicts[rep["pkgbase"]]
+        m.show = lambda rep: None
+        m.review_dir = lambda d, meta, state: {"pkgbase": d.name}
+        m.unsatisfied = set
+
+        def run(cmd, env=None, **k):
+            if cmd[0] == m.PACMAN:
+                return types.SimpleNamespace(stdout="\n".join(foreign), returncode=0)
+            cmds.append(cmd)
+            ignored = {n for i, a in enumerate(cmd) if a == "--ignore" for n in cmd[i + 1].split(",")}
+            dirs = [self.b / "review" / n for n in verdicts if n not in ignored]
+            view = self.b / f"view{len(cmds)}"
+            view.mkdir()
+            for d in dirs:
+                (view / d.name).symlink_to(d)
+            os.environ.update(env)
+            rc = m.cmd_editor([str(view)]) if dirs else 0
+            os.environ.clear()
+            os.environ.update(env0)
+            return types.SimpleNamespace(returncode=rc)
+        m.git = lambda *a: ""
+        m.subprocess = types.SimpleNamespace(run=run)
+        rc, skipped = m.run_upgrade(["paru", "-Syu", *targets], set(targets))
+        return rc, skipped, cmds, asked
+
+    def test_upgrade_continues_without_rejected(self):
+        self.pkg("bad", "pkgname = linux")  # tries to hold back a repo package
+        self.pkg("good")
+        rc, skipped, cmds, asked = self.run_upgrade({"bad": False, "good": True}, ["bad", "good"])
+        self.assertEqual((rc, skipped), (0, {"bad"}))
+        self.assertEqual(cmds, [["paru", "-Syu"], ["paru", "-Syu", "--ignore", "bad"]])
+        self.assertEqual(asked.count("bad"), 1)
+
+    def test_all_rejected_and_target(self):
+        self.pkg("bad")
+        self.pkg("new")
+        rc, skipped, cmds, _ = self.run_upgrade({"bad": False, "new": False}, ["bad"], ["aur/new"])
+        self.assertEqual((rc, skipped), (0, {"bad", "new"}))
+        self.assertEqual(cmds[-1], ["paru", "-Syu", "--ignore", "bad,new"])
+
+    def test_unskippable_aborts(self):
+        self.pkg("dep")
+        rc, skipped, cmds, _ = self.run_upgrade({"dep": False}, [])
+        self.assertEqual((rc, skipped, len(cmds)), (1, set(), 1))
 
 
 class Misc(Base):

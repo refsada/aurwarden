@@ -25,6 +25,10 @@ Results are `SAFE`, `SUSPICIOUS`, `DANGEROUS` or `NOT REVIEWED`. `SAFE` continue
 the pattern scan has a serious hit. Everything else needs your confirmation. For `DANGEROUS` you have to
 type the package name.
 
+If you reject a package during a system upgrade, it is skipped, together with packages that cannot be
+built without it. The upgrade continues with the rest. Ctrl+C aborts everything. `aurwarden -S <pkg>`
+stops if a package is rejected.
+
 ## Requirements
 
 - paru, git, Python
@@ -42,7 +46,7 @@ aurwarden sends the following to Claude:
 - package files, AUR metadata and commit logs of the packages under review
 - for news items: kernel version, repo names and the **full list of your installed packages**
 
-It also contacts aur.archlinux.org, archlinux.org for news.
+It also contacts aur.archlinux.org and archlinux.org (news).
 
 ## Limits
 

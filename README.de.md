@@ -25,6 +25,10 @@ Mögliche Ergebnisse sind `SICHER`, `VERDÄCHTIG`, `GEFÄHRLICH` und `NICHT GEPR
 Nachfrage weiter, außer der Mustervergleich meldet etwas Schwerwiegendes. Alles andere musst du bestätigen.
 Bei `GEFÄHRLICH` musst du den Paketnamen eintippen.
 
+Lehnst du beim Systemupdate ein Paket ab, wird es übersprungen, ebenso Pakete, die ohne es nicht gebaut werden
+können. Der Rest wird aktualisiert. Strg+C bricht alles ab. `aurwarden -S <paket>` bricht ab, wenn ein Paket
+abgelehnt wird.
+
 ## Voraussetzungen
 
 - paru, git, Python

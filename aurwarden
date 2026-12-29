@@ -14,6 +14,10 @@ How it works: paru downloads the build files and calls aurwarden as its review f
 What is reviewed is exactly what gets built. --noconfirm is removed because paru would skip
 the review with it.
 
+Rejected packages: during a system upgrade they are skipped, together with packages that cannot
+be built without them, and the upgrade continues with the rest. Ctrl+C aborts everything.
+"aurwarden -S <pkg>" stops if a package is rejected.
+
 Arch news: before every system upgrade the news feed is read. Claude checks new items against
 the installed packages and suggests the necessary steps.
 
@@ -39,6 +43,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -58,6 +63,10 @@ Ablauf: paru lädt die Build-Dateien und ruft aurwarden als Dateimanager (--fm) 
 Überprüfung auf, nach dem Download und vor dem Bauen. Beendet sich aurwarden mit Fehler,
 bricht paru ab. Geprüft wird genau das, was danach gebaut wird. --noconfirm wird entfernt,
 weil paru damit die Überprüfung überspringt.
+
+Abgelehnte Pakete: Beim Systemupdate werden sie übersprungen, ebenso Pakete, die ohne sie nicht
+gebaut werden können. Der Rest wird aktualisiert. Strg+C bricht alles ab.
+"aurwarden -S <paket>" bricht ab, wenn ein Paket abgelehnt wird.
 
 Arch-News: Vor jedem Systemupdate wird der Feed gelesen. Claude bewertet neue Meldungen
 anhand der installierten Pakete und schlägt die nötigen Schritte vor.
@@ -83,6 +92,8 @@ def tr(en, de):
 
 SELF = os.path.realpath(__file__)
 EDITOR_FLAG = "__aurwarden_review__"
+ENV_REJECTED = "AURWARDEN_INTERNAL_REJECTED"  # package bases already rejected in this upgrade
+ENV_RESULT = "AURWARDEN_INTERNAL_RESULT"  # file in which the review reports rejections to cmd_paru
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "aurwarden"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "aurwarden"
 TOKEN_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "aurwarden/oauth-token"
@@ -471,7 +482,7 @@ def decide(rep, state):
 
 
 def run_reviews(dirs):
-    """dirs: AUR build directories → all approved?"""
+    """dirs: AUR build directories → names of the rejected ones"""
     state = load_state()
     meta = aur_info([d.name for d in dirs])
     todo = [d.name for d in dirs if not (state.get(d.name, {}).get("approved")
@@ -480,15 +491,15 @@ def run_reviews(dirs):
         say(c("1;36", tr(f":: aurwarden: Claude is reviewing {len(todo)} package(s): ", f":: aurwarden: Claude prüft {len(todo)} Paket(e): ")) + ", ".join(todo))
     with cf.ThreadPoolExecutor(max_workers=4) as ex:
         reps = list(ex.map(lambda d: review_dir(d, meta.get(d.name), state), dirs))
-    ok_all = True
+    rejected = set()
     for rep in reps:
         show(rep)
         if not decide(rep, state):
-            ok_all = False
+            rejected.add(rep["pkgbase"])
             say(c("31", tr(f"  ✗ {rep['pkgbase']} rejected", f"  ✗ {rep['pkgbase']} abgelehnt")))
     save_state(state)
     say("")
-    return ok_all
+    return rejected
 
 
 # ── Arch news before a system upgrade ───────────────────────────────────────────
@@ -709,13 +720,62 @@ def cmd_editor(paths):
     if not dirs:
         say(c("1;31", tr(":: aurwarden: received no package directories to review, aborting.", ":: aurwarden: keine Paketordner zum Prüfen erhalten – Abbruch.")))
         return 1
-    ok = run_reviews(dirs)
-    if not ok:
+    known = set(os.environ.get(ENV_REJECTED, "").split())
+    rejected = {d.name for d in dirs} & known  # do not ask twice
+    todo = [d for d in dirs if d.name not in known]
+    if todo:
+        rejected |= run_reviews(todo)
+    if rejected and os.environ.get(ENV_RESULT):
+        Path(os.environ[ENV_RESULT]).write_text(json.dumps(
+            {"rejected": sorted(rejected), "skip": sorted(affected(dirs, rejected))}))
+        return 1
+    if rejected:
         say(c("1;31", tr(":: aurwarden: Aborted. Nothing is built or installed.", ":: aurwarden: Abbruch – es wird nichts gebaut oder installiert.")))
         say(c("2", tr("   Tip: skip rejected packages with --ignore <pkg>.", "   Tipp: abgelehnte Pakete mit --ignore <paket> überspringen.")))
         return 1
     say(c("1;32", tr(":: aurwarden: all packages approved, paru continues.", ":: aurwarden: alle Pakete freigegeben, paru baut weiter.")))
     return 0
+
+
+def srcinfo(d):
+    """→ (package names, provided names, dependencies) of a build directory"""
+    names, offers, deps = {d.name}, set(), []
+    try:
+        for line in (d / ".SRCINFO").read_text(errors="replace").splitlines():
+            k, _, v = line.strip().partition(" = ")
+            if k == "pkgname":
+                names.add(v)
+            elif re.fullmatch(r"provides(_x86_64)?", k):
+                offers.add(dep_name(v))
+            elif re.fullmatch(r"(make|check)?depends(_x86_64)?", k):
+                deps.append(v)
+    except OSError:
+        pass
+    return names, offers, deps
+
+
+def dep_name(dep):
+    return re.split(r"[<>=:]", dep, maxsplit=1)[0]
+
+
+def unsatisfied(deps):
+    """Dependencies that no installed package fulfils."""
+    if not deps:
+        return set()
+    return set(subprocess.run([PACMAN, "-T", "--", *deps], capture_output=True, text=True).stdout.split("\n")) - {""}
+
+
+def affected(dirs, rejected):
+    """Names of the rejected packages and of all packages that cannot be built or installed without them."""
+    info = {d.name: srcinfo(d) for d in dirs}
+    missing = {n: {dep_name(x) for x in unsatisfied(i[2])} for n, i in info.items()}
+    out = set(rejected)
+    while True:
+        gone = set().union(*(info[n][0] | info[n][1] for n in out))
+        more = {n for n in info if n not in out and gone & missing[n]}
+        if not more:
+            return set().union(*(info[n][0] for n in out))
+        out |= more
 
 
 def clone(name, info):
@@ -744,8 +804,7 @@ def cmd_review(names):
     for d in dirs:  # explicit review: do not use old approvals
         state.get(d.name, {}).pop("approved", None)
     save_state(state)
-    ok = run_reviews(dirs)
-    return 0 if ok else 1
+    return 1 if run_reviews(dirs) else 0
 
 
 def cmd_forget(names):
@@ -837,6 +896,31 @@ def strip_dangerous(args):
     return clean
 
 
+def run_upgrade(cmd, targets):
+    """Run paru for an upgrade. If packages are rejected, run it again without them.
+    → (exit code, skipped packages)"""
+    rejected, skipped = set(), set()
+    with tempfile.TemporaryDirectory(prefix="aurwarden-") as tmp:
+        result = Path(tmp) / "result.json"
+        while True:
+            env = {**os.environ, ENV_REJECTED: " ".join(sorted(rejected)), ENV_RESULT: str(result)}
+            rc = subprocess.run(cmd, env=env).returncode
+            if rc == 0 or not result.exists():
+                return rc, skipped
+            res = json.loads(result.read_text())
+            result.unlink()
+            # .SRCINFO is untrusted: a package must not be able to hold back updates from the repos
+            foreign = subprocess.run([PACMAN, "-Qqm"], capture_output=True, text=True).stdout.split()
+            new = set(res["skip"]) & (set(foreign) | {t.split("/")[-1] for t in targets}) - skipped
+            if not new:
+                say(c("1;31", tr(":: aurwarden: Aborted. The rejected packages cannot be skipped: ", ":: aurwarden: Abbruch – die abgelehnten Pakete lassen sich nicht überspringen: ") + ", ".join(res["rejected"])))
+                return rc, skipped
+            rejected |= set(res["rejected"])
+            skipped |= new
+            cmd = [a for a in cmd if not (a in targets and a.split("/")[-1] in new)] + ["--ignore", ",".join(sorted(new))]
+            say(c("1;33", tr(":: aurwarden: continuing without: ", ":: aurwarden: weiter ohne: ") + ", ".join(sorted(new))))
+
+
 def cmd_paru(args):
     if not shutil.which("paru"):
         say(c("31", tr("paru not found", "paru nicht gefunden")))
@@ -860,9 +944,13 @@ def cmd_paru(args):
         say("DRYRUN: " + " ".join(cmd))
         remind_after(after)
         return 0
-    if not after and not newest:
+    if not upgrade:
+        os.environ.pop(ENV_RESULT, None)
+        os.environ.pop(ENV_REJECTED, None)
         os.execvp("paru", cmd)
-    rc = subprocess.run(cmd).returncode
+    rc, skipped = run_upgrade(cmd, {args[i] for i in split_args(args)[2]})
+    if skipped:
+        say(c("1;33", tr(":: aurwarden: not upgraded: ", ":: aurwarden: nicht aktualisiert: ") + ", ".join(sorted(skipped))))
     if rc == 0:
         mark_news_seen(newest)
         remind_after(after)
